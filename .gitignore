@@ -1,0 +1,10 @@
+.local/
+Local_staff_codes.txt
+node_modules/
+.env*
+*.log
+*.sqlite*
+*.xlsx
+*.zip
+.DS_Store
+Thumbs.db
