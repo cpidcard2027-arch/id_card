@@ -3,6 +3,7 @@ import {grades,fields,maxLength,choices,validate,normalizedName,isOther,formatDa
 import {samplePhoto,cropper} from './crop.js'
 import {api,createAccount,resetPassword,resendVerification} from './cloud.js'
 import {manifest,printFile} from './printing.js'
+import {registrationPath,principalPath,registrationContext} from './school-links.js'
 const $=(s,el=document)=>el.querySelector(s)
 const $$=(s,el=document)=>Array.from(el.querySelectorAll(s))
 const main=$('#main'),dialog=$('#dialog')
@@ -23,11 +24,11 @@ const button=(type,label,ic='',style='secondary',extra='')=>'<button type="butto
 const hint=(text,bad=false)=>'<div class="hint'+(bad?' warning':'')+'">'+icon(bad?'CircleAlert':'Info',17)+'<span>'+h(text)+'</span></div>'
 const options=(arr,val)=>arr.map(s=>'<option value="'+h(s)+'" '+(s===val?'selected':'')+'>'+h(s)+'</option>').join('')
 const schoolOpts=(arr,val)=>arr.map(s=>'<option value="'+h(s.id)+'" '+(val===s.id?'selected':'')+'>'+h(s.name)+' · '+h(s.city)+'</option>').join('')
-let active=[],session=null,staffData=null,mode='',phase=0,view='list',filter='',gradeFilter='',search='',draft={},saving=false
+let active=[],session=null,staffData=null,mode='',phase=0,view='list',filter='',gradeFilter='',search='',draft={},saving=false,linkedSchool=null
 const levels=['Student','Family','Photo','Review']
 const studentKeys=['fullName','dob','admission','year','grade','degree','section','gender','blood','roll']
 const familyKeys=['father','mother','guardian','mobile','alternate','address']
-const fresh=()=>({year:yearDefault(),requestId:crypto.randomUUID()})
+const fresh=()=>({year:yearDefault(),requestId:crypto.randomUUID(),...(linkedSchool?{schoolId:linkedSchool.id}:{})})
 function yearDefault(){const now=new Date(),y=now.getFullYear()-(now.getMonth()<5?1:0);return y+'–'+String(y+1).slice(-2)}
 draft=fresh()
 function header(){
@@ -48,7 +49,9 @@ function field(k,obj,cls=''){
   const attributes=`name="${k}" id="f-${k}" autocomplete="off" ${required?'required':''} maxlength="${maxLength[k]||100}" aria-describedby="err-${k}"`
   const placeholder={fullName:'Name as it should appear on the card',admission:'e.g. 00428',year:'2026–27',section:'e.g. A',roll:'e.g. 12',mobile:'Mobile number',alternate:'Optional',address:'House, street, town and postal code',degree:'Enter degree name'}[k]||''
   let input
-  if(k==='schoolId'||choices[k]){
+  if(k==='schoolId'&&linkedSchool){
+    input=`<input id="f-schoolId" type="text" value="${h(linkedSchool.name)}" readonly aria-describedby="school-linked"><input type="hidden" name="schoolId" value="${h(linkedSchool.id)}"><small id="school-linked">This registration link is for ${h(linkedSchool.name)}.</small>`
+  }else if(k==='schoolId'||choices[k]){
     const opts=k==='schoolId'?schoolOpts(active,val):k==='grade'?Object.entries(grades).map(([group,list])=>'<optgroup label="'+group+'">'+options(list,val)+'</optgroup>').join(''):options(choices[k],val)
     input=`<div class="selectinput">${k==='schoolId'?icon('School',18):''}<select ${attributes} class="${!val?'muted':''}"><option value="">${k==='schoolId'?'Choose your school':k==='grade'?'Select class or degree':'Select'}</option>${opts}</select>${icon('ChevronDown',16)}</div>`
   }else if(k==='address')input=`<textarea ${attributes} rows="2" placeholder="${placeholder}">${h(val)}</textarea>`
@@ -159,7 +162,7 @@ function drawForm(cropping=false){
     const act=btn.dataset.action
     if(act==='sample'){
       if((draft.fullName||draft.photo)&&!confirm('Replace this draft with sample details?'))return
-      draft={...fresh(),schoolId:active[0].id,fullName:'ಪರೀಕ್ಷೆ - SAMPLE ONLY',dob:'2016-08-12',admission:'00'+crypto.randomUUID().slice(0,5).toUpperCase(),grade:'Class 5',section:'A',roll:'07',gender:'Male',father:'Sample parent',photo:samplePhoto()}
+      draft={...fresh(),schoolId:linkedSchool?.id||active[0].id,fullName:'ಪರೀಕ್ಷೆ - SAMPLE ONLY',dob:'2016-08-12',admission:'00'+crypto.randomUUID().slice(0,5).toUpperCase(),grade:'Class 5',section:'A',roll:'07',gender:'Male',father:'Sample parent',photo:samplePhoto()}
       drawForm();notice('Sample registration added. You can edit any field.')
     }
     if(act==='back')go(phase-1)
@@ -168,6 +171,7 @@ function drawForm(cropping=false){
   }
   form.onsubmit=async e=>{
     e.preventDefault()
+    if(linkedSchool)draft.schoolId=linkedSchool.id
     if(saving||!active.length||!check(form,draft))return
     if(phase<3){if(phase===2&&(!draft.photo||cropping))return;go(phase+1);return}
     if(!$('#confirm').checked){$('#confirm').reportValidity();return}
@@ -177,7 +181,7 @@ function drawForm(cropping=false){
       const {photo,requestId,schoolId,...details}=draft
       await api('register',{schoolId,requestId,details,photo})
       draft=fresh();phase=0;main.innerHTML=`<div class="sheet receipt"><div class="big-icon">${icon('CheckCheck',38)}</div><h1>Registration submitted</h1><p>The student is pending review by ${h(active.find(s=>s.id===schoolId)?.name)}. Only approved records appear in the final downloads.</p>
-      <div class="row"><a class="secondary" href="/">Register another student</a><a class="primary" href="/principal/${schoolId}">Principal review ${icon('ArrowRight',16)}</a></div></div>`;window.scrollTo(0,0)
+      <div class="row"><a class="secondary" href="${linkedSchool?h(registrationPath(schoolId)):'/'}">Register another student</a><a class="primary" href="${h(principalPath(schoolId))}">Principal review ${icon('ArrowRight',16)}</a></div></div>`;window.scrollTo(0,0)
     }catch(err){$('#problem').innerHTML=hint(err.message,true);btn.disabled=false;btn.textContent='Submit registration'}
     finally{saving=false}
   }
@@ -264,7 +268,7 @@ function renderList(){
   const pane=$('#records')
   if(!list.length){
     pane.innerHTML=`<div class="empty"><div class="big-icon">${icon(view==='deleted'?'Trash2':'ClipboardList',32)}</div><h3>${q||gradeFilter?'No matching students':view==='deleted'?'No deleted records':owner?'No approved students yet':'No students in this view'}</h3>
-      <p>${q||gradeFilter?'Try a different name, ID or class.':view==='deleted'?'Students removed by a principal will appear here.':owner?'Students appear here after their principal approves them.':'New registrations will appear here for review.'}</p>${!owner?'<a href="/" class="secondary">Register a student</a>':''}</div>`;return
+      <p>${q||gradeFilter?'Try a different name, ID or class.':view==='deleted'?'Students removed by a principal will appear here.':owner?'Students appear here after their principal approves them.':'New registrations will appear here for review.'}</p>${!owner?'<a href="'+h(registrationPath(session.schoolId))+'" class="secondary">Register a student</a>':''}</div>`;return
   }
   pane.innerHTML='<div class="table-head"><span>Student</span><span>'+(owner?'School':'Date of birth')+'</span><span>Class / Degree</span><span>Status</span><span>Action</span></div>'+list.map(r=>`<article class="record">
     <div class="who"><img class="thumb" loading="lazy" src="${h(photoUrl(r))}" alt=""><div><strong>${h(r.fullName)}</strong><small>${h(r.admission)}</small></div></div>
@@ -280,7 +284,7 @@ function drawOffice(){
   const isDeleted=view==='deleted',manage=view==='schools'
   const tabs=owner?[['list','Approved students'],['schools','Manage schools'],['deleted','Deleted students']]:[['list','All students'],['pending','Pending'],['approved','Approved']]
   const desc=owner?'Manage school access, review approved records and prepare print files.':'Principal dashboard · Review student details before approving them for print.'
-  const actions=button('refresh','Refresh','RefreshCw')
+  const actions=owner?button('refresh','Refresh','RefreshCw'):`<div class="row">${button('copyRegistration','Copy registration link','Copy')}${button('refresh','Refresh','RefreshCw')}</div>`
   const title=owner?'School office':session.school
   main.innerHTML=head(title,desc,actions)+`<section class="sheet office">
     <div class="tabs">${tabs.map(([v,label])=>`<button type="button" class="${view===v?'selected':''}" data-tab="${v}">${label}${!owner?'<span>'+students.filter(s=>v==='list'||s.status.toLowerCase()===v).length+'</span>':''}</button>`).join('')}</div>
@@ -294,6 +298,7 @@ function drawOffice(){
     <div id="records"></div>`}
   </section>`
   $('[data-action=refresh]').onclick=()=>refresh()
+  if(!owner)$('[data-action=copyRegistration]').onclick=()=>copySchoolLink('registration',session.schoolId)
   for(const b of $$('[data-tab]'))b.onclick=()=>{
     view=b.dataset.tab;search='';filter='';gradeFilter='';refresh()
   }
@@ -304,21 +309,27 @@ function drawOffice(){
   for(const b of $$('[data-download]'))b.onclick=()=>download(b.dataset.download,null,b)
   renderList()
 }
+async function copySchoolLink(kind,id){
+  const registration=kind==='registration'
+  const label=registration?'Student registration':'Principal'
+  const link=location.origin+(registration?registrationPath(id):principalPath(id))
+  try{await navigator.clipboard.writeText(link);notice(label+' link copied.')}
+  catch{prompt(label+' link',link)}
+}
 function schoolAdmin(){
   $('#management').innerHTML=`<h2>Manage schools</h2><p>Only active schools appear in registration. Assign each school a principal's verified email address.</p>
     <form id="add-school" class="toolbar"><input name="name" placeholder="School name" aria-label="School name" required maxlength="100"><input name="city" aria-label="Location" required maxlength="100" placeholder="Location"><input name="email" type="email" aria-label="Principal email" required maxlength="254" placeholder="Principal email">
     <button class="primary" type="submit">${icon('Plus',17)} Add school</button></form>
     ${staffData.schools.map(s=>`<div class="schoolrow"><div><strong>${h(s.name)}</strong><p>${h(s.city)} · ${h(s.id)} · ${s.active?'Active':'Inactive'}</p></div><div class="row">
-      ${button('','Copy principal link','Copy','secondary','data-link="'+s.id+'"')}
+      ${button('','Copy registration link','Copy','secondary','data-registration-link="'+h(s.id)+'"')}
+      ${button('','Copy principal link','Copy','secondary','data-principal-link="'+h(s.id)+'"')}
       ${button('',s.active?'Deactivate':'Activate','','text','data-toggle="'+s.id+'"')}</div></div>`).join('')}`
   $('#add-school').onsubmit=async e=>{
     e.preventDefault()
-    try{await api('manage',{action:'create',...Object.fromEntries(new FormData(e.target))});await refresh();notice('School and principal email added.')}catch(e){notice(e.message)}
+    try{await api('manage',{action:'create',...Object.fromEntries(new FormData(e.target))});await refresh();notice('School added. Copy its registration and principal links below.')}catch(e){notice(e.message)}
   }
-  for(const b of $$('[data-link]'))b.onclick=async()=>{
-    const link=location.origin+'/principal/'+b.dataset.link
-    try{await navigator.clipboard.writeText(link);notice('Principal test link copied.')}catch{prompt('Principal test link',link)}
-  }
+  for(const b of $$('[data-registration-link]'))b.onclick=()=>copySchoolLink('registration',b.dataset.registrationLink)
+  for(const b of $$('[data-principal-link]'))b.onclick=()=>copySchoolLink('principal',b.dataset.principalLink)
   for(const b of $$('[data-toggle]'))b.onclick=async()=>{
     if(!confirm('Change this school’s status? Its principal will lose access when the school is inactive.'))return
     try{await api('manage',{action:'toggle',id:b.dataset.toggle});await refresh();notice('School status updated.')}catch(e){notice(e.message)}
@@ -401,7 +412,14 @@ async function route(){
     ;[active,session]=await Promise.all([api('schools'),api('session')])
     header()
     const requested=location.pathname.split('/')[2]
-    if(mode==='register')drawForm()
+    if(mode==='register'){
+      const context=registrationContext(location.pathname,active)
+      if(context.linked&&!context.school){
+        main.innerHTML=`<section class="sheet receipt"><h1>School link unavailable</h1><p>This registration link is invalid or the school is inactive. Please contact your school for an active link.</p><a class="secondary" href="/">Back to registration</a></section>`
+        return
+      }
+      linkedSchool=context.school;draft=fresh();drawForm()
+    }
     else if(session?.role===mode&&(!requested||requested===session.schoolId))await refresh()
     else login()
   }catch(e){main.innerHTML=hint(e.message+' Refresh to retry.',true)}

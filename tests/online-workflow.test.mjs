@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import {readFile} from 'node:fs/promises'
+import {registrationPath,principalPath,registrationContext} from '../online/public/school-links.js'
 
 // This tests the app adapter against an in-memory Firebase substitute. It does
 // not replace testing the actual deployed Firestore Security Rules.
@@ -125,4 +126,31 @@ test('Shared preview workflow supports school-scoped review and owner recovery',
   assert.equal((await principal.api('records?view=list')).students[0].status,'Pending')
   await owner.api('manage',{action:'toggle',id:created.id})
   await assert.rejects(principal.api('records?view=list'),/denied/)
+})
+
+test('School links send registrations to the matching principal for approval',async()=>{
+  const store=new Map(),owner=await client(store,'/owner')
+  await owner.api('login',{id:'owner',email:ownerEmail,password:'test-password'})
+  const schoolA=await owner.api('manage',{action:'create',name:'Fictional School A',city:'Test City',email:'a@example.test'})
+  const schoolB=await owner.api('manage',{action:'create',name:'Fictional School B',city:'Test City',email:'b@example.test'})
+  const parentA=await client(store,registrationPath(schoolA.id))
+  const parentB=await client(store,registrationPath(schoolB.id))
+  const available=await parentA.api('schools')
+  const schoolForA=registrationContext(parentA.location.pathname,available).school
+  const schoolForB=registrationContext(parentB.location.pathname,available).school
+  assert.equal(schoolForA.id,schoolA.id);assert.equal(schoolForB.id,schoolB.id)
+  const image=Buffer.alloc(520,4);image[0]=255;image[1]=216;image[518]=255;image[519]=217
+  const photo='data:image/jpeg;base64,'+image.toString('base64')
+  const recordA={schoolId:schoolForA.id,requestId:crypto.randomUUID(),details:{fullName:'Fictional Student A',dob:'2014-07-12',admission:'101'},photo}
+  const recordB={schoolId:schoolForB.id,requestId:crypto.randomUUID(),details:{fullName:'Fictional Student B',dob:'2014-07-12',admission:'102'},photo}
+  await parentA.api('register',recordA);await parentB.api('register',recordB)
+  const principalA=await client(store,principalPath(schoolA.id)),principalB=await client(store,principalPath(schoolB.id))
+  await principalA.api('login',{id:schoolA.id,email:'a@example.test',password:'test-password'})
+  await principalB.api('login',{id:schoolB.id,email:'b@example.test',password:'test-password'})
+  assert.deepEqual((await principalA.api('records?view=list')).students.map(s=>s.id),[recordA.requestId])
+  assert.deepEqual((await principalB.api('records?view=list')).students.map(s=>s.id),[recordB.requestId])
+  await assert.rejects(principalA.api('record/'+recordB.requestId,{action:'approve',version:1}),/denied/i)
+  await principalA.api('record/'+recordA.requestId,{action:'approve',version:1})
+  assert.deepEqual((await owner.api('records?view=list')).students.map(s=>s.id),[recordA.requestId])
+  assert.equal((await principalB.api('records?view=list')).students[0].status,'Pending')
 })

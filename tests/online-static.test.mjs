@@ -8,7 +8,7 @@ test('Hosting includes the required browser files and excludes local credentials
   const config=JSON.parse(await readFile(new URL('firebase.json',root),'utf8'))
   assert.equal(config.hosting.public,'public')
   const names=await readdir(publicDir)
-  for(const name of ['index.html','app.js','cloud.js','domain.js','fields.js','printing.js','crop.js','icons.js','style.css','mark.svg','jszip.js']) assert.ok(names.includes(name),name)
+  for(const name of ['index.html','app.js','cloud.js','domain.js','fields.js','school-links.js','printing.js','crop.js','icons.js','style.css','mark.svg','jszip.js']) assert.ok(names.includes(name),name)
   for(const forbidden of ['Local_staff_codes.txt','.env','.local','firestore.rules']) assert.ok(!names.includes(forbidden),forbidden)
   const html=await readFile(new URL('index.html',publicDir),'utf8')
   assert.match(html,/ONLINE TEST ONLY/)

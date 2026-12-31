@@ -11,6 +11,12 @@ principal creates and verifies an account with that address, then opens the
 school's principal link. The same verified owner email may be assigned to a
 test school when trying both roles.
 
+In **Manage schools**, copy each school's registration link and principal
+link. Its registration form opens with that school fixed; submissions appear
+for its assigned principal to review. Principals can also copy their school's
+registration link from their dashboard. The links are shareable and do not
+authenticate people who submit registrations.
+
 These are prototype safeguards, not production approval. The browser performs
 duplicate checks and validates photos, while the Firestore rules limit access,
 field lengths and state changes. A determined client can bypass the duplicate
