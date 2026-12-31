@@ -1,0 +1,139 @@
+rules_version = '2';
+
+// Temporary fictional-data preview. Other project collections remain closed.
+// previewSchools/{schoolId}: name, city, active.
+// previewAssignments/{schoolId}: email of the assigned, verified principal.
+// previewStudents/{studentId}: schoolId, details, photo, status, version,
+//   key, createdAt, updatedAt. Photos are temporary JPEG data URLs.
+// previewKeys/{key}: studentId for an active preview student.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function schoolPath(id) { return /databases/$(database)/documents/previewSchools/$(id); }
+    function assignmentPath(id) { return /databases/$(database)/documents/previewAssignments/$(id); }
+    function studentPath(id) { return /databases/$(database)/documents/previewStudents/$(id); }
+    function keyPath(id) { return /databases/$(database)/documents/previewKeys/$(id); }
+
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function owner() { return verified() && request.auth.token.email == 'cpidcard2027@gmail.com'; }
+    function activeSchool(id) {
+      return exists(schoolPath(id)) && get(schoolPath(id)).data.active == true;
+    }
+    function principal(id) {
+      return verified() && activeSchool(id) && exists(assignmentPath(id))
+        && get(assignmentPath(id)).data.email == request.auth.token.email;
+    }
+    function textField(data, key, max) {
+      return data[key] is string && data[key].size() <= max;
+    }
+    function validSchool(data) {
+      return data is map && data.keys().hasAll(['name', 'city', 'active'])
+        && data.keys().hasOnly(['name', 'city', 'active'])
+        && textField(data, 'name', 100) && data.name.size() > 0
+        && textField(data, 'city', 100) && data.city.size() > 0
+        && data.active is bool;
+    }
+    function validAssignment(data) {
+      return data is map && data.keys().hasAll(['email']) && data.keys().hasOnly(['email'])
+        && textField(data, 'email', 254)
+        && data.email.matches('^[^@]+@[^@]+[.][^@]+$');
+    }
+    function validDetails(d) {
+      return d is map
+        && d.keys().hasAll(['fullName', 'dob', 'admission', 'year', 'grade', 'degree', 'section', 'roll', 'gender', 'blood', 'father', 'mother', 'guardian', 'mobile', 'alternate', 'address'])
+        && d.keys().hasOnly(['fullName', 'dob', 'admission', 'year', 'grade', 'degree', 'section', 'roll', 'gender', 'blood', 'father', 'mother', 'guardian', 'mobile', 'alternate', 'address'])
+        && textField(d, 'fullName', 100) && d.fullName.size() > 0
+        && textField(d, 'dob', 10) && d.dob.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && textField(d, 'admission', 50) && d.admission.size() > 0
+        && textField(d, 'year', 12) && textField(d, 'grade', 100)
+        && textField(d, 'degree', 100) && textField(d, 'section', 20)
+        && textField(d, 'roll', 30) && textField(d, 'gender', 100)
+        && textField(d, 'blood', 100) && textField(d, 'father', 100)
+        && textField(d, 'mother', 100) && textField(d, 'guardian', 100)
+        && textField(d, 'mobile', 18) && textField(d, 'alternate', 18)
+        && textField(d, 'address', 350);
+    }
+    function validStudent(data) {
+      return data is map
+        && data.keys().hasAll(['schoolId', 'details', 'photo', 'status', 'version', 'key', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'details', 'photo', 'status', 'version', 'key', 'createdAt', 'updatedAt'])
+        && textField(data, 'schoolId', 12) && data.schoolId.matches('^SCH-[A-F0-9]{8}$')
+        && validDetails(data.details)
+        && textField(data, 'photo', 400023) && data.photo.size() >= 707
+        && data.photo.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$')
+        && data.status in ['Pending', 'Approved', 'Deleted']
+        && data.version is int && data.version >= 1 && data.version <= 100000
+        && textField(data, 'key', 64) && data.key.matches('^[a-f0-9]{64}$')
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+    function validKey(data) {
+      return data is map && data.keys().hasAll(['studentId']) && data.keys().hasOnly(['studentId'])
+        && textField(data, 'studentId', 36) && data.studentId.matches('^[a-f0-9-]{36}$');
+    }
+    function linkedKey(id, data) {
+      return existsAfter(keyPath(data.key)) && getAfter(keyPath(data.key)).data.studentId == id;
+    }
+    function allowedEditor(data) {
+      return (principal(data.schoolId) && data.status in ['Pending', 'Approved'])
+        || (owner() && data.status == 'Deleted');
+    }
+    function validStudentUpdate(id) {
+      let old = resource.data;
+      let next = request.resource.data;
+      return validStudent(next) && next.schoolId == old.schoolId && next.createdAt == old.createdAt
+        && next.version == old.version + 1 && next.updatedAt == request.time
+        && ((principal(old.schoolId) && old.status in ['Pending', 'Approved']
+             && next.status in ['Pending', 'Approved', 'Deleted'])
+          || (owner() && old.status == 'Deleted' && next.status == 'Pending'
+              && next.details == old.details && next.photo == old.photo && next.key == old.key))
+        && ((next.status == 'Deleted' && next.key == old.key && !existsAfter(keyPath(old.key)))
+          || (next.status != 'Deleted' && linkedKey(id, next)
+              && (old.status == 'Deleted' || next.key == old.key || !existsAfter(keyPath(old.key)))));
+    }
+
+    match /previewSchools/{schoolId} {
+      allow get, list: if owner() || resource.data.active == true;
+      allow create, update: if owner() && schoolId.matches('^SCH-[A-F0-9]{8}$') && validSchool(request.resource.data);
+      allow delete: if false;
+    }
+    match /previewAssignments/{schoolId} {
+      allow get: if owner() || (verified() && resource.data.email == request.auth.token.email);
+      allow list: if owner();
+      allow create, update: if owner() && schoolId.matches('^SCH-[A-F0-9]{8}$')
+        && existsAfter(schoolPath(schoolId)) && validAssignment(request.resource.data);
+      allow delete: if false;
+    }
+    match /previewStudents/{studentId} {
+      allow get, list: if (owner() && resource.data.status in ['Approved', 'Deleted'])
+        || (principal(resource.data.schoolId) && resource.data.status in ['Pending', 'Approved']);
+      allow create: if studentId.matches('^[a-f0-9-]{36}$') && validStudent(request.resource.data)
+        && request.resource.data.status == 'Pending' && request.resource.data.version == 1
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && activeSchool(request.resource.data.schoolId) && linkedKey(studentId, request.resource.data);
+      allow update: if validStudentUpdate(studentId);
+      allow delete: if false;
+    }
+    match /previewKeys/{keyId} {
+      allow get, list: if false;
+      allow create: if keyId.matches('^[a-f0-9]{64}$') && validKey(request.resource.data)
+        && existsAfter(studentPath(request.resource.data.studentId))
+        && getAfter(studentPath(request.resource.data.studentId)).data.key == keyId
+        && getAfter(studentPath(request.resource.data.studentId)).data.status in ['Pending', 'Approved']
+        && ((!exists(studentPath(request.resource.data.studentId))
+             && getAfter(studentPath(request.resource.data.studentId)).data.status == 'Pending'
+             && activeSchool(getAfter(studentPath(request.resource.data.studentId)).data.schoolId))
+          || (exists(studentPath(request.resource.data.studentId))
+             && allowedEditor(get(studentPath(request.resource.data.studentId)).data)));
+      allow update: if false;
+      allow delete: if exists(studentPath(resource.data.studentId))
+        && get(studentPath(resource.data.studentId)).data.key == keyId
+        && allowedEditor(get(studentPath(resource.data.studentId)).data)
+        && existsAfter(studentPath(resource.data.studentId))
+        && (getAfter(studentPath(resource.data.studentId)).data.status == 'Deleted'
+          || getAfter(studentPath(resource.data.studentId)).data.key != keyId);
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,6 +1,7 @@
 .local/
 Local_staff_codes.txt
 node_modules/
+.firebase/
 .env*
 *.log
 *.sqlite*

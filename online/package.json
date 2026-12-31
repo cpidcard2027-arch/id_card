@@ -1,0 +1,12 @@
+{
+  "name": "rajeshid-online-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:rules": "npx -y firebase-tools@latest emulators:exec --only firestore --project demo-rajeshid-rules --config firebase.emulator.json \"node --test rules-tests/firestore-rules.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.5.1"
+  }
+}
