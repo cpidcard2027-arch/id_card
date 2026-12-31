@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {cleanDetails, duplicateKey, validPhoto, nextStatus} from '../online/public/domain.js'
+import {validate} from '../online/public/fields.js'
 
 const student = {fullName:'  Rajesh   Test ', dob:'2014-07-12', admission:'001', grade:'Class 5'}
 
@@ -11,6 +12,17 @@ test('Student information is normalized while leading zeros are preserved', () =
   assert.equal(result.degree, '')
   assert.throws(() => cleanDetails({...student, dob:'2014-02-30'}))
   assert.throws(() => cleanDetails({...student, grade:'Other Graduate Degree'}))
+})
+
+test('New registrations require class, gender and family contact details',()=>{
+  const complete={...student,gender:'Male',father:'Sample parent',mobile:'0000000000',address:'Sample address'}
+  assert.deepEqual(validate(complete,{registration:true}),{})
+  for(const field of ['grade','gender','father','mobile','address']) {
+    assert.equal(validate({...complete,[field]:'  '},{registration:true})[field],'This field is required.',field)
+    assert.throws(()=>cleanDetails({...complete,[field]:''},{registration:true}))
+  }
+  assert.match(validate({...complete,mobile:'123'},{registration:true}).mobile,/valid phone/)
+  assert.doesNotThrow(()=>cleanDetails(student),'older records can still be edited or restored')
 })
 
 test('Duplicate keys treat name spacing and case consistently', async () => {

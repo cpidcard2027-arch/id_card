@@ -1,5 +1,5 @@
 import {icons} from './icons.js'
-import {grades,fields,maxLength,choices,validate,normalizedName,isOther,formatDate} from './fields.js'
+import {grades,fields,maxLength,registrationRequired,choices,validate,normalizedName,isOther,formatDate} from './fields.js'
 import {samplePhoto,cropper} from './crop.js'
 import {api,createAccount,resetPassword,resendVerification} from './cloud.js'
 import {manifest,printFile} from './printing.js'
@@ -39,12 +39,12 @@ function header(){
     ${session?button('out','Sign out','LogOut','text'):''}</div>`
   if(session)$('[data-action=out]').onclick=async()=>{try{await api('logout',{});location.reload()}catch(e){notice(e.message)}}
 }
-function head(title,sub,actions=''){
+function head(title,sub,actions='',prefix=''){
   document.title='RajeshID · '+title
-  return `<div class="pagehead"><div><h1>${h(title)}</h1><p>${h(sub)}</p></div>${actions}</div>`
+  return `<div class="pagehead"><div>${prefix}<h1>${h(title)}</h1><p>${h(sub)}</p></div>${actions}</div>`
 }
 function field(k,obj,cls=''){
-  const val=obj[k]??'', required=['schoolId','fullName','dob','admission'].includes(k)||k==='degree'&&isOther(obj.grade)
+  const val=obj[k]??'', required=['schoolId','fullName','dob','admission'].includes(k)||obj===draft&&registrationRequired.includes(k)||k==='degree'&&isOther(obj.grade)
   const label=k==='schoolId'?'School':fields[k]
   const attributes=`name="${k}" id="f-${k}" autocomplete="off" ${required?'required':''} maxlength="${maxLength[k]||100}" aria-describedby="err-${k}"`
   const placeholder={fullName:'Name as it should appear on the card',admission:'e.g. 00428',year:'2026–27',section:'e.g. A',roll:'e.g. 12',mobile:'Mobile number',alternate:'Optional',address:'House, street, town and postal code',degree:'Enter degree name'}[k]||''
@@ -75,7 +75,7 @@ function wireFields(form,obj){
   }
 }
 function check(form,obj){
-  const errs=validate(obj)
+  const errs=validate(obj,{registration:obj===draft})
   if($('[name=schoolId]',form)&&!obj.schoolId)errs.schoolId='Please select a school.'
   let first
   for(const el of $$('[name]',form)){
@@ -98,6 +98,7 @@ function card(){
         <div class="badge-photo">${draft.photo?'<img src="'+draft.photo+'" alt="Cropped student">':'<svg class="avatar" viewBox="0 0 108 144" aria-hidden="true"><circle cx="54" cy="57" r="24"/><path d="M9 144v-11a45 42 0 0 1 90 0v11Z"/></svg>'}</div>
         <div class="badge-name" data-id="name">Student name</div><div class="badge-grade" data-id="class">Class &amp; section</div>
         <div class="badge-pair"><div>Student ID<strong data-id="id">—</strong></div><div>Year<strong data-id="year">—</strong></div></div>
+        <div class="badge-details"><div><span>Father</span><strong data-id="father">—</strong></div><div><span>Address</span><strong data-id="address">—</strong></div><div><span>Mobile</span><strong data-id="mobile">—</strong></div></div>
         <div class="card-foot"></div>
       </div>
     </div>
@@ -108,7 +109,9 @@ function card(){
 function updateID(){
   const item=active.find(s=>s.id===draft.schoolId)
   const grade=[draft.degree||draft.grade,draft.section].filter(Boolean).join(' · ')
-  for(const [k,v] of Object.entries({school:item?.name||'School name',name:draft.fullName?.trim()||'Student name',class:grade||'Class & section',id:draft.admission||'—',year:draft.year||'—'})){
+  const schoolHeading=$('[data-school-heading]')
+  if(schoolHeading){schoolHeading.textContent=item?.name||'';schoolHeading.hidden=!item}
+  for(const [k,v] of Object.entries({school:item?.name||'School name',name:draft.fullName?.trim()||'Student name',class:grade||'Class & section',id:draft.admission||'—',year:draft.year||'—',father:draft.father?.trim()||'—',mobile:draft.mobile?.trim()||'—',address:draft.address?.trim()||'—'})){
     const target=$('[data-id='+k+']');if(!target)continue
     target.textContent=v;target.classList.toggle('compact',v.length>(k==='name'?19:24))
   }
@@ -135,7 +138,7 @@ function drawForm(cropping=false){
     <div class="wide split">${field('dob',draft)}${field('admission',draft)}</div>
     ${field('grade',draft,'span2')}${field('section',draft)}${field('degree',draft,'wide')}
     ${['roll','gender','blood'].map(k=>field(k,draft)).join('')}</div>`
-  }else if(phase===1)html=`<p class="desc">Add any parent or guardian details needed on the card. These fields are optional.</p>`+formgrid(familyKeys,draft)
+  }else if(phase===1)html=`<p class="desc">Add the family and contact details needed on the card. Fields marked * are required.</p>`+formgrid(familyKeys,draft)
   else if(phase===2){
     html=draft.photo&&!cropping?`<div class="photo-ready"><img src="${draft.photo}" alt="Student portrait"><div><h3>${icon('CircleCheck')} Portrait ready</h3><p>600 × 800 pixels · JPEG</p>${button('changePhoto','Edit or replace','Crop')}</div></div>`:editPhoto()
   }else{
@@ -143,7 +146,7 @@ function drawForm(cropping=false){
       <label class="confirm"><input type="checkbox" id="confirm" required> I’ve checked the details and used fictional data for this demo.</label>`
   }
   const titles=['Student details','Family & contact','Student photograph','Check your details']
-  main.innerHTML=head('Student registration','Complete the form to submit an ID card request for school approval.',phase===0?button('sample','Fill sample data','WandSparkles','secondary',active.length?'':'disabled'):'')+
+  main.innerHTML=head('Student registration','Complete the form to submit an ID card request for school approval.',phase===0?button('sample','Fill sample data','WandSparkles','secondary',active.length?'':'disabled'):'','<p class="registration-school" data-school-heading hidden></p>')+
     `<div class="workspace"><form class="sheet" id="registration" novalidate>
       <ol class="steps">${levels.map((s,i)=>`<li class="${i<phase?'done':i===phase?'current':''}" ${i===phase?'aria-current="step"':''}><button type="button" data-phase="${i}" ${i>=phase?'disabled':''}><span>${i<phase?icon('Check',16):i+1}</span>${s}</button></li>`).join('')}</ol>
       <div class="section-main"><div class="section-line"><h2>${titles[phase]}</h2>${!phase?'<small><b>*</b> Required fields</small>':'<small>Step '+(phase+1)+' of 4</small>'}</div>
@@ -162,7 +165,7 @@ function drawForm(cropping=false){
     const act=btn.dataset.action
     if(act==='sample'){
       if((draft.fullName||draft.photo)&&!confirm('Replace this draft with sample details?'))return
-      draft={...fresh(),schoolId:linkedSchool?.id||active[0].id,fullName:'ಪರೀಕ್ಷೆ - SAMPLE ONLY',dob:'2016-08-12',admission:'00'+crypto.randomUUID().slice(0,5).toUpperCase(),grade:'Class 5',section:'A',roll:'07',gender:'Male',father:'Sample parent',photo:samplePhoto()}
+      draft={...fresh(),schoolId:linkedSchool?.id||active[0].id,fullName:'ಪರೀಕ್ಷೆ - SAMPLE ONLY',dob:'2016-08-12',admission:'00'+crypto.randomUUID().slice(0,5).toUpperCase(),grade:'Class 5',section:'A',roll:'07',gender:'Male',father:'TEST ONLY - Sample parent',mobile:'0000000000',address:'TEST ONLY - Sample address',photo:samplePhoto()}
       drawForm();notice('Sample registration added. You can edit any field.')
     }
     if(act==='back')go(phase-1)

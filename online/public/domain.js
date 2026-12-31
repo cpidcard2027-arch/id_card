@@ -1,8 +1,8 @@
 import {fields, normalizedName, validate, isOther} from './fields.js'
 
-export function cleanDetails(raw) {
+export function cleanDetails(raw, {registration=false}={}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('Student information is required.')
-  const errors = validate(raw)
+  const errors = validate(raw,{registration})
   if (Object.keys(errors).length) throw Error(String(Object.values(errors)[0]))
   const result = Object.fromEntries(Object.keys(fields).map(key => [key, (raw[key] || '').normalize('NFC').trim()]))
   result.fullName = result.fullName.replace(/\s+/gu, ' ')

@@ -17,6 +17,11 @@ for its assigned principal to review. Principals can also copy their school's
 registration link from their dashboard. The links are shareable and do not
 authenticate people who submit registrations.
 
+New registrations require class or degree, gender, father's name, contact
+mobile and residential address. Earlier records remain available to review.
+These required-field checks run in the browser and are not enforced against
+direct Firestore requests.
+
 These are prototype safeguards, not production approval. The browser performs
 duplicate checks and validates photos, while the Firestore rules limit access,
 field lengths and state changes. A determined client can bypass the duplicate

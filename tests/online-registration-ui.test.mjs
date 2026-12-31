@@ -15,14 +15,21 @@ const schoolB={id:'SCH-BBBBBBBB',name:'Sample School B',city:'Test City',active:
 // Firestore authorization is covered separately by the emulator tests.
 async function page(pathname,{session=null,clipboardFails=false}={}){
   const registrations=[],copied=[],prompts=[]
-  const basic=()=>({classList:{add(){},remove(){},toggle(){}},focus(){},scrollIntoView(){}})
-  const form=()=>({
-    ...basic(),querySelector:s=>s==='[name=schoolId]'?{}:s==='[type=submit]'?basic():null,
-    querySelectorAll:()=>[]
-  })
+  const basic=()=>({classList:{add(){},remove(){},toggle(){}},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){}})
+  const form=(html='')=>{
+    const inputs=[...html.matchAll(/<(?:input|select|textarea)\b[^>]*\bname="([^"]+)"[^>]*>/g)]
+      .map(m=>({...basic(),name:m[1],closest:()=>({hidden:false})}))
+    const errors=new Map(inputs.map(input=>[input.name,basic()]))
+    return {...basic(),errors,querySelector(s){
+      if(s==='[type=submit]')return basic()
+      if(s.startsWith('#err-'))return errors.get(s.slice(5))||null
+      const named=/^\[name=(.+)\]$/.exec(s)
+      return named?inputs.find(input=>input.name===named[1])||null:null
+    },querySelectorAll:s=>s==='[name]'?inputs:[]}
+  }
   const main={...basic(),_html:'',actions:[],form:null,
     set innerHTML(value){
-      this._html=value;this.form=form()
+      this._html=value;this.form=form(value)
       this.actions=[...value.matchAll(/<button\b[^>]*data-action="([^"]*)"[^>]*>/g)].map(m=>({...basic(),dataset:{action:m[1]}}))
     },
     get innerHTML(){return this._html},
@@ -93,12 +100,15 @@ async function page(pathname,{session=null,clipboardFails=false}={}){
   const app=new vm.SourceTextModule(testSource,{context,identifier:'app'})
   await app.link(spec=>{if(!modules[spec])throw Error('Unknown import '+spec);return modules[spec]})
   await app.evaluate()
-  return {app:app.namespace,main,manager,records,copied,prompts,registrations}
+  return {app:app.namespace,main,manager,records,copied,prompts,registrations,controls}
 }
 
 test('A school link locks the form, keeps the school for sample data, and returns to the same form',async()=>{
   const p=await page('/register/'+schoolB.id)
   await p.app.route()
+  assert.ok(p.main.innerHTML.indexOf('data-school-heading')<p.main.innerHTML.indexOf('<h1>Student registration'))
+  assert.equal(p.controls.get('[data-school-heading]').textContent,schoolB.name)
+  assert.equal(p.controls.get('[data-school-heading]').hidden,false)
   assert.match(p.main.innerHTML,/value="Sample School B" readonly/)
   assert.match(p.main.innerHTML,/type="hidden" name="schoolId" value="SCH-BBBBBBBB"/)
   assert.doesNotMatch(p.main.innerHTML,/<select[^>]*name="schoolId"/)
@@ -110,6 +120,45 @@ test('A school link locks the form, keeps the school for sample data, and return
   assert.equal(p.registrations[0].schoolId,schoolB.id)
   assert.match(p.main.innerHTML,/href="\/register\/SCH-BBBBBBBB">Register another student/)
   assert.match(p.main.innerHTML,/href="\/principal\/SCH-BBBBBBBB">Principal review/)
+})
+
+test('Class, gender and family contact fields are marked and enforced as required',async()=>{
+  const p=await page('/register/'+schoolA.id)
+  await p.app.route()
+  for(const field of ['grade','gender']) {
+    assert.match(p.main.innerHTML,new RegExp('<label for="f-'+field+'">[^<]+ <b>\\*</b>'))
+    assert.match(p.main.innerHTML,new RegExp('name="'+field+'" id="f-'+field+'"[^>]* required'))
+  }
+  await p.main.form.onsubmit({preventDefault(){}})
+  assert.equal(p.main.form.errors.get('grade').textContent,'This field is required.')
+  assert.equal(p.main.form.errors.get('gender').textContent,'This field is required.')
+  assert.match(p.main.innerHTML,/Student details/)
+  p.main.actions.find(b=>b.dataset.action==='sample').onclick()
+  await p.main.form.onsubmit({preventDefault(){}})
+  for(const field of ['father','mobile','address']) {
+    assert.match(p.main.innerHTML,new RegExp('<label for="f-'+field+'">[^<]+ <b>\\*</b>'))
+    assert.match(p.main.innerHTML,new RegExp('name="'+field+'" id="f-'+field+'"[^>]* required'))
+    p.main.form.oninput({target:{name:field,value:'',tagName:'INPUT',removeAttribute(){}}})
+  }
+  await p.main.form.onsubmit({preventDefault(){}})
+  for(const field of ['father','mobile','address']) assert.equal(p.main.form.errors.get(field).textContent,'This field is required.')
+  assert.match(p.main.innerHTML,/Family & contact/)
+  assert.equal(p.registrations.length,0)
+})
+
+test('The school heading and family details update in the live card preview',async()=>{
+  const p=await page('/')
+  await p.app.route()
+  assert.equal(p.controls.get('[data-school-heading]').hidden,true)
+  p.main.form.oninput({target:{name:'schoolId',value:schoolB.id,tagName:'INPUT',removeAttribute(){}}})
+  assert.equal(p.controls.get('[data-school-heading]').textContent,schoolB.name)
+  assert.equal(p.controls.get('[data-school-heading]').hidden,false)
+  p.main.actions.find(b=>b.dataset.action==='sample').onclick()
+  await p.main.form.onsubmit({preventDefault(){}})
+  for(const [field,value] of [['father','Sample Parent'],['mobile','0000000000'],['address','ಪರೀಕ್ಷೆ ರಸ್ತೆ, Sample City']]) {
+    p.main.form.oninput({target:{name:field,value,tagName:'INPUT',removeAttribute(){}}})
+    assert.equal(p.controls.get('[data-id='+field+']').textContent,value)
+  }
 })
 
 test('The general registration page still offers a school choice',async()=>{
