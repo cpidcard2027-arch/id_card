@@ -4,6 +4,7 @@ import {samplePhoto,cropper} from './crop.js'
 import {api,createAccount,resetPassword,resendVerification} from './cloud.js'
 import {manifest,printFile} from './printing.js'
 import {registrationPath,principalPath,registrationContext} from './school-links.js'
+import {driveClient} from './drive.js'
 const $=(s,el=document)=>el.querySelector(s)
 const $$=(s,el=document)=>Array.from(el.querySelectorAll(s))
 const main=$('#main'),dialog=$('#dialog')
@@ -24,7 +25,7 @@ const button=(type,label,ic='',style='secondary',extra='')=>'<button type="butto
 const hint=(text,bad=false)=>'<div class="hint'+(bad?' warning':'')+'">'+icon(bad?'CircleAlert':'Info',17)+'<span>'+h(text)+'</span></div>'
 const options=(arr,val)=>arr.map(s=>'<option value="'+h(s)+'" '+(s===val?'selected':'')+'>'+h(s)+'</option>').join('')
 const schoolOpts=(arr,val)=>arr.map(s=>'<option value="'+h(s.id)+'" '+(val===s.id?'selected':'')+'>'+h(s.name)+' · '+h(s.city)+'</option>').join('')
-let active=[],session=null,staffData=null,mode='',phase=0,view='list',filter='',gradeFilter='',search='',draft={},saving=false,linkedSchool=null
+let active=[],session=null,staffData=null,mode='',phase=0,view='list',filter='',gradeFilter='',search='',draft={},saving=false,linkedSchool=null,driveNote=''
 const levels=['Student','Family','Photo','Review']
 const studentKeys=['fullName','dob','admission','year','grade','degree','section','gender','blood','roll']
 const familyKeys=['father','mother','guardian','mobile','alternate','address']
@@ -284,14 +285,14 @@ function renderList(){
 function drawOffice(){
   const owner=session.role==='owner'
   const {students,schools}=staffData
-  const isDeleted=view==='deleted',manage=view==='schools'
-  const tabs=owner?[['list','Approved students'],['schools','Manage schools'],['deleted','Deleted students']]:[['list','All students'],['pending','Pending'],['approved','Approved']]
+  const isDeleted=view==='deleted',manage=view==='schools',drive=view==='drive'
+  const tabs=owner?[['list','Approved students'],['schools','Manage schools'],['drive','Drive photos'],['deleted','Deleted students']]:[['list','All students'],['pending','Pending'],['approved','Approved']]
   const desc=owner?'Manage school access, review approved records and prepare print files.':'Principal dashboard · Review student details before approving them for print.'
   const actions=owner?button('refresh','Refresh','RefreshCw'):`<div class="row">${button('copyRegistration','Copy registration link','Copy')}${button('refresh','Refresh','RefreshCw')}</div>`
   const title=owner?'School office':session.school
   main.innerHTML=head(title,desc,actions)+`<section class="sheet office">
     <div class="tabs">${tabs.map(([v,label])=>`<button type="button" class="${view===v?'selected':''}" data-tab="${v}">${label}${!owner?'<span>'+students.filter(s=>v==='list'||s.status.toLowerCase()===v).length+'</span>':''}</button>`).join('')}</div>
-    ${manage?'<div id="management"></div>':`<div class="toolbar">
+    ${manage?'<div id="management"></div>':drive?'<div id="management"><div id="drive-connection"></div></div>':`<div class="toolbar">
        <div class="search">${icon('Search',17)}<input id="search" aria-label="Search by student name or ID" type="search" placeholder="Search name or ID" value="${h(search)}"></div>
        ${owner?'<select aria-label="Select school" id="scope"><option value="">All schools</option>'+schoolOpts(schools,filter)+'</select>':''}
        <select aria-label="Filter class" id="gradeFilter"><option value="">All classes</option>${options(choices.grade,gradeFilter)}</select>
@@ -306,11 +307,52 @@ function drawOffice(){
     view=b.dataset.tab;search='';filter='';gradeFilter='';refresh()
   }
   if(manage){schoolAdmin();return}
+  if(drive){driveOffice();return}
   $('#search').oninput=e=>{search=e.target.value;renderList()}
   $('#gradeFilter').onchange=e=>{gradeFilter=e.target.value;renderList()}
   if(owner)$('#scope').onchange=e=>{filter=e.target.value;renderList()}
   for(const b of $$('[data-download]'))b.onclick=()=>download(b.dataset.download,null,b)
   renderList()
+}
+async function driveOffice(){
+  const panel=$('#drive-connection')
+  if(!panel)return
+  const intro='<h2>Google Drive photos</h2><p>Connect the owner account and select the existing IDCards folder.</p>'+hint('Student photos still use fictional-data test storage. Drive photo uploads are not ready yet.')
+  function show(message,state='',bad=false){
+    if($('#drive-connection')!==panel)return
+    panel.innerHTML=intro+(driveNote?hint(driveNote,true):'')+hint(message,bad)+
+      '<div class="row">'+button('drive-connect',state==='not-connected'?'Connect Google Drive':'Connect or reconnect Google Drive','','primary')+
+      (state==='select-folder'?button('drive-folder','Choose IDCards folder','','secondary'):'')+
+      (state==='folder-verified'?button('drive-test','Test sample photo','','secondary'):'')+'</div>'
+    $('[data-action=drive-connect]',panel).onclick=async e=>{
+      e.currentTarget.disabled=true
+      try{await driveClient.connect()}catch(err){driveNote='';show(err.message,'not-connected',true)}
+    }
+    if(state==='select-folder')$('[data-action=drive-folder]',panel).onclick=async e=>{
+      e.currentTarget.disabled=true
+      try{
+        const result=await driveClient.chooseFolder()
+        if(result.cancelled)show('Folder selection cancelled. Select the existing IDCards folder to continue.','select-folder')
+        else if(result.state==='folder-verified')show('The owner account and existing IDCards folder have been verified.','folder-verified')
+        else throw Error('The selected folder could not be verified.')
+      }catch(err){driveNote='';show(err.message,'select-folder',true)}
+    }
+    if(state==='folder-verified')$('[data-action=drive-test]',panel).onclick=async e=>{
+      e.currentTarget.disabled=true
+      try{
+        const result=await driveClient.testPhoto()
+        if(result.state!=='sample-verified')throw Error('The sample photo could not be verified.')
+        show('A fictional sample image was saved privately in Drive and read back successfully.','folder-verified')
+      }catch(err){driveNote='';show(err.message,'folder-verified',true)}
+    }
+  }
+  panel.innerHTML=intro+hint('Checking Drive connection…')
+  try{
+    const {state}=await driveClient.status()
+    const message=state==='folder-verified'?'The owner account and existing IDCards folder have been verified.':
+      state==='select-folder'?'Google account connected. Choose the existing IDCards folder.':'Google Drive is not connected yet.'
+    show(message,state)
+  }catch(err){show(err.message,'not-connected',true)}
 }
 async function copySchoolLink(kind,id){
   const registration=kind==='registration'
@@ -397,8 +439,8 @@ async function refresh(silent=false){
     if(silent&&dialog.open)return
     const changed=staffData?.revision!==next.revision
     staffData=next
-    if(!silent||changed||!$('#records')&&view!=='schools'){
-      if((!silent||!dialog.open)&&!(silent&&view==='schools'))drawOffice()
+    if(!silent||changed||!$('#records')&&view!=='schools'&&view!=='drive'){
+      if((!silent||!dialog.open)&&!(silent&&(view==='schools'||view==='drive')))drawOffice()
     }
   }catch(e){
     if(request!==latestRefresh)return
@@ -410,6 +452,14 @@ async function refresh(silent=false){
 }
 async function route(){
   mode=location.pathname.startsWith('/principal')?'principal':location.pathname.startsWith('/owner')?'owner':'register'
+  if(mode==='owner'){
+    const result=/(?:^\?|&)drive=([a-z-]+)/.exec(location.search||'')?.[1]
+    if(result){
+      view='drive'
+      driveNote={failed:'Google Drive authorization failed. Please try again.',expired:'The authorization expired. Please connect again.',cancelled:'Google Drive authorization was cancelled.'}[result]||''
+      history.replaceState({},'',location.pathname)
+    }
+  }
   header()
   try{
     ;[active,session]=await Promise.all([api('schools'),api('session')])

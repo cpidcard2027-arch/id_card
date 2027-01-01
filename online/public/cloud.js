@@ -114,6 +114,12 @@ async function login(payload) {
 }
 async function logout() { activeSession = null; await signOut(auth); return {ok:true} }
 
+export async function ownerIdToken() {
+  const session = await requireSession()
+  if (session.role !== 'owner' || !auth.currentUser) throw failure('Only the owner can manage Drive access.', 403)
+  return auth.currentUser.getIdToken()
+}
+
 async function register(payload) {
   const schoolId = String(payload.schoolId || ''), id = String(payload.requestId || '')
   if (!/^SCH-[A-F0-9]{8}$/.test(schoolId) || !/^[a-f0-9-]{36}$/.test(id)) throw failure('Choose a school and reload the registration form.')

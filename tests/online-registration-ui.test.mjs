@@ -13,7 +13,7 @@ const schoolB={id:'SCH-BBBBBBBB',name:'Sample School B',city:'Test City',active:
 
 // Exercise the real page code with a small DOM and a fake backend; live
 // Firestore authorization is covered separately by the emulator tests.
-async function page(pathname,{session=null,clipboardFails=false}={}){
+async function page(pathname,{session=null,clipboardFails=false,driveClient={}}={}){
   const registrations=[],copied=[],prompts=[]
   const basic=()=>({classList:{add(){},remove(){},toggle(){}},focus(){},scrollIntoView(){},setAttribute(){},removeAttribute(){}})
   const form=(html='')=>{
@@ -47,6 +47,12 @@ async function page(pathname,{session=null,clipboardFails=false}={}){
       this.toggles=[...value.matchAll(/data-toggle="([^"]+)"/g)].map(m=>({...basic(),dataset:{toggle:m[1]}}))
     },get innerHTML(){return this._html}
   }
+  const drivePanel={...basic(),_html:'',actions:[],
+    set innerHTML(value){this._html=value;this.actions=[...value.matchAll(/<button\b[^>]*data-action="([^"]*)"[^>]*>/g)].map(m=>({...basic(),dataset:{action:m[1]}}))},
+    get innerHTML(){return this._html},querySelector(selector){
+      const action=/^\[data-action=(.+)\]$/.exec(selector)
+      return action?this.actions.find(button=>button.dataset.action===action[1])||null:null
+    }}
   const dialog={...basic(),open:false},toast=basic(),records={...basic(),innerHTML:''}
   const addSchool=form(),controls=new Map(),confirmBox={checked:true,reportValidity(){}}
   const getControl=s=>{if(!controls.has(s))controls.set(s,basic());return controls.get(s)}
@@ -58,6 +64,7 @@ async function page(pathname,{session=null,clipboardFails=false}={}){
     if(selector==='#registration')return main.form
     if(selector==='#confirm')return confirmBox
     if(selector==='#management')return manager
+    if(selector==='#drive-connection')return drivePanel
     if(selector==='#add-school')return addSchool
     if(selector==='#records')return records
     if(selector==='#dlcount'&&!main.innerHTML.includes('id="dlcount"'))return null
@@ -93,15 +100,32 @@ async function page(pathname,{session=null,clipboardFails=false}={}){
     './school-links.js':new vm.SourceTextModule(linksSource,{context,identifier:'school-links'}),
     './crop.js':synthetic({samplePhoto:()=> 'data:image/jpeg;base64,c2FtcGxl',cropper(){}},'crop'),
     './cloud.js':synthetic({api,createAccount(){},resetPassword(){},resendVerification(){}},'cloud'),
-    './printing.js':synthetic({manifest(){},printFile(){}},'printing')
+    './printing.js':synthetic({manifest(){},printFile(){}},'printing'),
+    './drive.js':synthetic({driveClient},'drive')
   }
-  const testSource=source.replace(/\nroute\(\)\s*$/, '\nexport {route,schoolAdmin}; export function setSchoolData(value){staffData=value}\n')
+  const testSource=source.replace(/\nroute\(\)\s*$/, '\nexport {route,schoolAdmin,driveOffice}; export function setSchoolData(value){staffData=value}\n')
   assert.notEqual(testSource,source,'test harness must call the page route explicitly')
   const app=new vm.SourceTextModule(testSource,{context,identifier:'app'})
   await app.link(spec=>{if(!modules[spec])throw Error('Unknown import '+spec);return modules[spec]})
   await app.evaluate()
-  return {app:app.namespace,main,manager,records,copied,prompts,registrations,controls}
+  return {app:app.namespace,main,manager,drivePanel,records,copied,prompts,registrations,controls}
 }
+
+test('Drive connection screen explains test storage and requires selecting the existing folder',async()=>{
+  const driveClient={status:async()=>({state:'select-folder'}),chooseFolder:async()=>({state:'folder-verified'}),
+    testPhoto:async()=>({state:'sample-verified'}),connect:async()=>{}}
+  const p=await page('/owner',{session:{role:'owner'},driveClient})
+  await p.app.driveOffice()
+  assert.match(p.drivePanel.innerHTML,/Student photos still use fictional-data test storage/)
+  assert.match(p.drivePanel.innerHTML,/Choose the existing IDCards folder/)
+  const choose=p.drivePanel.querySelector('[data-action=drive-folder]')
+  await choose.onclick({currentTarget:choose})
+  assert.match(p.drivePanel.innerHTML,/owner account and existing IDCards folder have been verified/)
+  const testPhoto=p.drivePanel.querySelector('[data-action=drive-test]')
+  await testPhoto.onclick({currentTarget:testPhoto})
+  assert.match(p.drivePanel.innerHTML,/fictional sample image was saved privately in Drive and read back successfully/)
+  assert.doesNotMatch(p.drivePanel.innerHTML,/photos are stored in Google Drive/i)
+})
 
 test('A school link locks the form, keeps the school for sample data, and returns to the same form',async()=>{
   const p=await page('/register/'+schoolB.id)

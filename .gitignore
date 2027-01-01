@@ -2,6 +2,9 @@
 Local_staff_codes.txt
 node_modules/
 .firebase/
+.wrangler/
+.dev.vars*
+client_secret*.json
 .env*
 *.log
 *.sqlite*
