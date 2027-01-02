@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises'
 
 const source = await readFile(new URL('../online/public/drive.js', import.meta.url), 'utf8')
 const appOrigin = 'https://idcards-rajesh-7a3a1.web.app'
-const service = 'https://rajeshid-drive-test.cpidcard2027.workers.dev'
+const service = 'https://rajeshid-drive-test-7a3a1.netlify.app'
 
 async function clientFactory() {
   const context = vm.createContext({URL, fetch: async () => { throw Error('unexpected network') }, window: {location: {origin: appOrigin}}})

@@ -2,7 +2,7 @@ import {ownerIdToken} from './cloud.js'
 
 // This service handles only owner authorization. Student uploads remain on
 // the existing fictional-data preview until the full backend is ready.
-const backend = 'https://rajeshid-drive-test.cpidcard2027.workers.dev'
+const backend = 'https://rajeshid-drive-test-7a3a1.netlify.app'
 
 async function loadPicker() {
   if (!window.gapi) {

@@ -3,6 +3,7 @@ Local_staff_codes.txt
 node_modules/
 .firebase/
 .wrangler/
+.netlify/
 .dev.vars*
 client_secret*.json
 .env*

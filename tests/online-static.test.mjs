@@ -16,9 +16,21 @@ test('Hosting includes the required browser files and excludes local credentials
   assert.match(html,/src="\/jszip\.js"/)
   assert.match(html,/src="\/app\.js"/)
   const app=await readFile(new URL('app.js',publicDir),'utf8')
-  assert.ok(app.includes('ಪರೀಕ್ಷೆ - SAMPLE ONLY'))
+  assert.ok(app.includes('??????? - SAMPLE ONLY'))
   for(const name of ['app.js','cloud.js','domain.js','printing.js','crop.js']) {
     const source=await readFile(new URL(name,publicDir),'utf8')
     for(const match of source.matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)) await access(new URL(match[1],publicDir))
   }
+})
+
+test('Hosting allows the configured Drive backend without allowing all Netlify apps',async()=>{
+  const config=JSON.parse(await readFile(new URL('firebase.json',root),'utf8'))
+  const client=await readFile(new URL('drive.js',publicDir),'utf8')
+  const origin=client.match(/const backend = '(https:\/\/[^']+)'/)?.[1]
+  assert.ok(origin)
+  const headers=config.hosting.headers.flatMap(entry=>entry.headers)
+  const policy=headers.find(header=>header.key==='Content-Security-Policy')?.value
+  const connect=policy?.split(';').find(part=>part.trim().startsWith('connect-src '))?.trim().split(/\s+/)
+  assert.ok(connect?.includes(origin))
+  assert.ok(!connect.includes('https://*.netlify.app'))
 })
