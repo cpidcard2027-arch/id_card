@@ -16,7 +16,7 @@ test('Hosting includes the required browser files and excludes local credentials
   assert.match(html,/src="\/jszip\.js"/)
   assert.match(html,/src="\/app\.js"/)
   const app=await readFile(new URL('app.js',publicDir),'utf8')
-  assert.ok(app.includes('??????? - SAMPLE ONLY'))
+  assert.ok(app.includes('ಪರೀಕ್ಷೆ - SAMPLE ONLY'))
   for(const name of ['app.js','cloud.js','domain.js','printing.js','crop.js']) {
     const source=await readFile(new URL(name,publicDir),'utf8')
     for(const match of source.matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)) await access(new URL(match[1],publicDir))
